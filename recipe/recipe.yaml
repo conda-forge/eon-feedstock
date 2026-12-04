@@ -1,5 +1,5 @@
 context:
-  version: "3.6.0"
+  version: "3.7.1"
 
 package:
   name: eon
@@ -8,7 +8,7 @@ package:
 source:
   - url: https://github.com/TheochemUI/eOn/releases/download/v${{ version }}/eon-v${{ version }}.tar.xz
     # Published asset from TheochemUI/eOn v3.6.0 (release.yml fat tarball).
-    sha256: 5e9008c6926b78563ee90f17189c4ad371314ddc02ac559ccec50a0e85d9bd7e
+    sha256: a84553c0072093315804c37624bb67fb6400ff3b233376428a93bd5e5d32fcad
   - url: https://github.com/OmniPotentRPC/rgpot/archive/004707295af9253047129a723ae79f0c1bc5afa2.tar.gz
     sha256: 686b8276c85b09d75aeed8c241e2308e13f44c192c24d20156615e43809bd040
     target_directory: subprojects/rgpot
@@ -16,7 +16,7 @@ source:
   # readcon-core C-API built with cargo-c; crate deps resolve from crates.io
   # pinned by the upstream Cargo.lock. eOn 3.6.0 requires >= 0.16.0.
   - url: https://github.com/lode-org/readcon-core/archive/refs/tags/v0.16.0.tar.gz
-    sha256: e555f67a2f5bcb751f6340829696fe26c1b57d056f798a032435a7c3552aa7e6
+    sha256: 68753a8b02cb3a73caf192da5c925acbe83beb14dbac0317bc63edaa2ba11a06
     target_directory: readcon-core-src
 
 build:
@@ -25,7 +25,7 @@ build:
   # under subprojects/rgpot. with_fortran / with_cuh2 select potentials now.
   # build.bat still forces MSVC AR=lib (not llvm-ar from flang), which is
   # what those kernels need to link (issue #15).
-  number: 1
+  number: 0
 requirements:
   build:
     - ${{ compiler('c') }}
