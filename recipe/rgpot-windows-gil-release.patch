@@ -1,0 +1,12 @@
+--- a/CppCore/rgpot/engine/EngineTable.cc
++++ b/CppCore/rgpot/engine/EngineTable.cc
+@@ -52,6 +52,9 @@
+       restore(tstate);
+     }
+   }
++#else
++  // The Python thread state is released only where dlsym finds it.
++  SoftGilRelease() = default;
+ #endif
+   SoftGilRelease(const SoftGilRelease &) = delete;
+   SoftGilRelease &operator=(const SoftGilRelease &) = delete;

@@ -10,55 +10,46 @@
 ::   - MinGW-built xtb: generate MSVC import lib from DLL exports (ABI boundary)
 ::   - Stack: meson sets /STACK:16777216 for MSVC link (Windows 1 MB default overflows
 ::     legacy Fortran stack arrays; Linux default is 8 MB)
-:: readcon-core: cargo-c with lock-pinned crates.io deps (staged-recipe pattern).
+:: readcon-core 0.20, minimage, and linkcell are one rust staticlib. readcon-db
+:: is a cdylib. prepare_expanded_sources.py applies wrap diff_files, which a
+:: populated target_directory does not.
 
 set "CARGO_HOME=%SRC_DIR%\.cargo-home"
+:: Meson reads native Rust libraries from target\release; the rust
+:: activation's CARGO_BUILD_TARGET moves them under target\<triple>.
+set "CARGO_BUILD_TARGET="
+:: rgpot parses native-static-libs into link flags; keep escapes out.
+set "CARGO_TERM_COLOR=never"
 if not exist "%CARGO_HOME%" mkdir "%CARGO_HOME%"
-if not exist "%SRC_DIR%\readcon-core-src" (
-    echo ERROR: readcon-core-src not found under %SRC_DIR%
-    exit 1
-)
-set "READCON_SRC=%SRC_DIR%\readcon-core-src"
-if not exist "%READCON_SRC%\Cargo.toml" (
-    for /d %%D in ("%SRC_DIR%\readcon-core-src\readcon-core-*") do (
-        if exist "%%D\Cargo.toml" set "READCON_SRC=%%D"
-    )
-)
-if not exist "%READCON_SRC%\Cargo.toml" (
-    echo ERROR: readcon-core Cargo.toml not found
-    exit 1
-)
+python "%RECIPE_DIR%\prepare_expanded_sources.py"
+if errorlevel 1 exit 1
 
-pushd "%READCON_SRC%"
+pushd "%SRC_DIR%\client\rust\eon-rust-abi"
 cargo-bundle-licenses --format yaml --output "%SRC_DIR%\readcon-THIRDPARTY.yml"
 if errorlevel 1 (popd & exit 1)
-:: Install into LIBRARY_PREFIX so runtime DLLs ship with the package.
-if defined CARGO_BUILD_TARGET (
-    cargo cinstall --locked --release --target "%CARGO_BUILD_TARGET%" --prefix "%LIBRARY_PREFIX%" --libdir lib --includedir include --pkgconfigdir lib/pkgconfig
-) else (
-    cargo cinstall --locked --release --prefix "%LIBRARY_PREFIX%" --libdir lib --includedir include --pkgconfigdir lib/pkgconfig
-)
+popd
+pushd "%SRC_DIR%\subprojects\readcon-db"
+cargo-bundle-licenses --format yaml --output "%SRC_DIR%\readcon-db-THIRDPARTY.yml"
 if errorlevel 1 (popd & exit 1)
 popd
-
-:: v0.16.0 Cargo.toml is 0.16.0. eOn 3.6.0 meson wants >=0.16.0.
-set "READCON_PC=%LIBRARY_PREFIX%\lib\pkgconfig\readcon-core.pc"
-if not exist "%READCON_PC%" (
-    echo ERROR: %READCON_PC% missing after cargo cinstall
-    exit 1
-)
-python -c "from pathlib import Path; p=Path(r'%READCON_PC%'); t=p.read_text(); needle='Version: 0.16.0'; raise SystemExit(0 if needle in t else 'missing '+needle+' in '+str(p))"
-if errorlevel 1 exit 1
+pushd "%SRC_DIR%\subprojects\rginstanton"
+cargo-bundle-licenses --format yaml --output "%SRC_DIR%\rginstanton-THIRDPARTY.yml"
+if errorlevel 1 (popd & exit 1)
+popd
 
 set "PKG_CONFIG_PATH=%LIBRARY_LIB%\pkgconfig;%PKG_CONFIG_PATH%"
 set "LIB=%LIBRARY_LIB%;%LIB%"
 set "INCLUDE=%LIBRARY_INC%;%INCLUDE%"
 
-:: Remove wrap files to prevent meson from building subprojects from source
+:: Remove wrap files so meson does not fetch sources already expanded above.
 del /q subprojects\xtb.wrap 2>nul
 del /q subprojects\vesin.wrap 2>nul
 del /q subprojects\rgpot.wrap 2>nul
 del /q subprojects\readcon-core.wrap 2>nul
+del /q subprojects\readcon-db.wrap 2>nul
+del /q subprojects\minimage.wrap 2>nul
+del /q subprojects\linkcell.wrap 2>nul
+del /q subprojects\rginstanton.wrap 2>nul
 
 :: Generate MSVC-compatible import library from MinGW-built xtb DLL
 set "XTB_DLL_NAME="
@@ -175,6 +166,7 @@ meson setup -Dpython.install_env=prefix ^
     -Dwith_serve=True ^
     -Dwith_fortran=true ^
     -Dwith_cuh2=true ^
+    -Dwith_rginstanton=true ^
     -Dpip_metatomic=False ^
     -Dtorch_path="%LIBRARY_PREFIX%" ^
     --pkg-config-path="%LIBRARY_LIB%\pkgconfig" ^
@@ -193,4 +185,11 @@ if errorlevel 1 exit 1
 meson install -C build
 if errorlevel 1 exit 1
 
-:: readcon DLLs/libs already under LIBRARY_PREFIX via cargo cinstall.
+:: readcon-db.dll is installed into libdir. Put a copy on PATH next to the client.
+for %%F in ("%PREFIX%\lib\readcon_db.dll" "%LIBRARY_LIB%\readcon_db.dll" "%PREFIX%\Library\lib\readcon_db.dll") do (
+    if exist "%%~F" (
+        if exist "%LIBRARY_BIN%" copy /Y "%%~F" "%LIBRARY_BIN%\" >nul
+        if exist "%PREFIX%\bin" copy /Y "%%~F" "%PREFIX%\bin\" >nul
+        if exist "%PREFIX%\Scripts" copy /Y "%%~F" "%PREFIX%\Scripts\" >nul
+    )
+)

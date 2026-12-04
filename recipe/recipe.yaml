@@ -1,23 +1,43 @@
 context:
-  version: "3.6.0"
+  version: "3.7.1"
+  # rgpot wrap revision (tag v3.7.0). diff_files are applied to the expanded
+  # tree because a populated target_directory skips the wrap download.
+  rgpot_commit: 672aef430855036125c902ace024756d682e180a
 
 package:
   name: eon
   version: ${{ version }}
 
 source:
-  - url: https://github.com/TheochemUI/eOn/releases/download/v${{ version }}/eon-v${{ version }}.tar.xz
-    # Published asset from TheochemUI/eOn v3.6.0 (release.yml fat tarball).
-    sha256: 5e9008c6926b78563ee90f17189c4ad371314ddc02ac559ccec50a0e85d9bd7e
-  - url: https://github.com/OmniPotentRPC/rgpot/archive/004707295af9253047129a723ae79f0c1bc5afa2.tar.gz
-    sha256: 686b8276c85b09d75aeed8c241e2308e13f44c192c24d20156615e43809bd040
+  - url: https://github.com/TheochemUI/eOn/archive/refs/tags/v${{ version }}.tar.gz
+    sha256: 69dc95c91631fb933c03cb1ff932d665ebb6a184592cc07770e18bbc0efd54b0
+  - url: https://github.com/OmniPotentRPC/rgpot/archive/${{ rgpot_commit }}.tar.gz
+    sha256: 12bf508c774cd4ac6a0560b3c07e22398602eb958bd973004ea6d5425356b580
     target_directory: subprojects/rgpot
-    # eOn 3.6.0 wrap revision after 3.4.0 (librgpot loads MPI on demand).
-  # readcon-core C-API built with cargo-c; crate deps resolve from crates.io
-  # pinned by the upstream Cargo.lock. eOn 3.6.0 requires >= 0.16.0.
-  - url: https://github.com/lode-org/readcon-core/archive/refs/tags/v0.16.0.tar.gz
-    sha256: e555f67a2f5bcb751f6340829696fe26c1b57d056f798a032435a7c3552aa7e6
-    target_directory: readcon-core-src
+    # MSVC needs a constructor for the GIL guard that compiles to nothing
+    # off POSIX; rgpot main carries the same change.
+    patches:
+      - rgpot-windows-gil-release.patch
+  # readcon-core 0.20.0, minimage 0.1.4, and linkcell 0.3.11 are one rust
+  # staticlib. readcon-db 0.1.6 stays a separate shared library. Meson uses
+  # these trees only when the matching pkg-config modules are absent.
+  - url: https://github.com/lode-org/readcon-core/archive/refs/tags/v0.20.0.tar.gz
+    sha256: 6380f41ad4835f6c4ae76c791236804e8d71195ddbfe768d657bb4bdd126df1c
+    target_directory: subprojects/readcon-core
+  - url: https://github.com/lode-org/minimage/archive/refs/tags/v0.1.4.tar.gz
+    sha256: 8cee6dc9c6a1fc0c37abed305623b82c32a9404a544446f18b00ff8b5efa8b9d
+    target_directory: subprojects/minimage
+  - url: https://github.com/d-SEAMS/linkcell/archive/2e26b83c0c9bbc07d09eb056011dd8e2cec6f4a5.tar.gz
+    sha256: 571208a328bff920ff3f1f297357d0843f1aac9461bb58e238ddaa895dacdfba
+    target_directory: subprojects/linkcell
+  - url: https://github.com/lode-org/readcon-db/archive/refs/tags/v0.1.6.tar.gz
+    sha256: 51e5eb59bfa31c80838bf2876afeef3e0151c9c178cb9c2dbed45e6f8c798697
+    target_directory: subprojects/readcon-db
+  # rginstanton 0.1.0 is the fixed-energy LI-NEB solver. eOn's wrap overlay
+  # builds its C ABI as one cdylib installed beside libeonclib.
+  - url: https://github.com/lode-org/rginstanton/archive/refs/tags/v0.1.0.tar.gz
+    sha256: 86870d0a8b28ec7fd3ec1228a1eb551cc5a9e744a6cec6d4d499ffa7701e1787
+    target_directory: subprojects/rginstanton
 
 build:
   # Fortran still matters on Windows, but for the rgpot subproject rather
@@ -25,7 +45,7 @@ build:
   # under subprojects/rgpot. with_fortran / with_cuh2 select potentials now.
   # build.bat still forces MSVC AR=lib (not llvm-ar from flang), which is
   # what those kernels need to link (issue #15).
-  number: 1
+  number: 0
 requirements:
   build:
     - ${{ compiler('c') }}
@@ -37,10 +57,9 @@ requirements:
     # flang 23.1 win-64 does not ship iso_c_binding.mod; vesin cdef.f90 fails.
     - if: win
       then: flang >=21,<23
-    # readcon-core C-API is built with cargo-c (lock-pinned crates.io deps);
-    # headers/libs are resolved via pkg-config.
+    # eon-rust-abi and readcon-db build with cargo. readcon-core 0.20 is
+    # edition 2024 and wants rustc >= 1.88.
     - ${{ compiler('rust') }}
-    - cargo-c
     # Required by conda-forge policy for Rust packages: bundle the licenses
     # of every transitive Rust dependency into THIRDPARTY.yml.
     - cargo-bundle-licenses
@@ -48,6 +67,10 @@ requirements:
     - ninja
     - meson
     - pkg-config
+    - if: unix
+      then: patch
+    - if: win
+      then: m2-patch
     - sccache
     # meson is noarch, so the python it pulls in would resolve to the newest
     # release. On win, find_installation('python.exe') picks up that build
@@ -88,21 +111,25 @@ requirements:
         - libcblas
         - liblapack
         - liblapacke
-    - quill
+    - quill >=11.1.0,<12
     - capnproto
     - if: osx
-      then: llvm-openmp
+      then:
+        - llvm-openmp
+        - chemfiles-lib >=0.10.4,<0.11
   run:
     - python
     - pyyaml
     - numpy
     - xtb
-    - quill
+    - quill >=11.1.0,<12
     - capnproto
     - libmetatomic-torch >=0.1.15,<0.2
     - libmetatensor-torch >=0.10,<0.11
     - if: osx
-      then: llvm-openmp
+      then:
+        - llvm-openmp
+        - chemfiles-lib >=0.10.4,<0.11
 
 tests:
   - if: (build_platform == target_platform)
@@ -123,6 +150,17 @@ tests:
         requirements:
           run:
             - libtorch *cpu*
+      - script:
+          - python lineb_morse_test.py
+        files:
+          recipe:
+            - lineb_morse_test.py
+          source:
+            - examples/lineb-morse/config.ini
+            - examples/lineb-morse/seed.con
+        requirements:
+          run:
+            - libtorch *cpu*
 
 
 about:
@@ -130,14 +168,18 @@ about:
   license: BSD-3-Clause
   license_file:
     - LICENSE
-    # Bundled licenses for every Rust crate transitively pulled in by
-    # readcon-core; generated by cargo-bundle-licenses in build.sh/bat.
+    # Bundled licenses for the Rust crates linked into the client,
+    # generated by cargo-bundle-licenses in build.sh/bat.
     - readcon-THIRDPARTY.yml
+    - readcon-db-THIRDPARTY.yml
+    - rginstanton-THIRDPARTY.yml
+    - subprojects/rginstanton/LICENSE
+    - subprojects/rginstanton/LICENSES/NOTICE.txt
   summary: "Algorithms for long time scales and potential energy surface exploration"
   description: |
     The EON software package contains algorithms used primarily to model the
     evolution of atomic scale systems over long time scales. This version is
-    built with metatomic, xtb, and serve mode support.
+    built with metatomic, xtb, serve mode, and fixed-energy LI-NEB.
   documentation: https://eondocs.org/index.html
   repository: https://github.com/TheochemUI/eOn
 

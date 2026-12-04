@@ -2,17 +2,47 @@
 
 set -o xtrace -o nounset -o pipefail -o errexit
 
-# readcon-core C-API via cargo-c; crate deps resolve from crates.io pinned by
-# the upstream Cargo.lock (same pattern as the readcon-core staged recipe).
+# eon-rust-abi (readcon-core + linkcell + minimage) and readcon-db are built
+# by meson from the expanded sources. Keep the cargo home inside the work tree.
 export CARGO_HOME="${SRC_DIR}/.cargo-home"
 mkdir -p "${CARGO_HOME}"
 
-# Remove wrap files to prevent meson from building subprojects from source.
-# All dependencies are provided by conda packages; readcon-core is prebuilt via cargo-c.
+# rgpot parses `--print native-static-libs` into link flags; a colour
+# escape there becomes a library name (`-lc\e[0m`).
+export CARGO_TERM_COLOR=never
+
+# Meson reads native Rust archives from the Cargo release directory.
+if [[ "${build_platform}" == "${target_platform}" ]]; then
+    unset CARGO_BUILD_TARGET
+fi
+
+python3 "${RECIPE_DIR}/prepare_expanded_sources.py"
+
+(
+    cd client/rust/eon-rust-abi
+    cargo-bundle-licenses --format yaml --output "${SRC_DIR}/readcon-THIRDPARTY.yml"
+)
+(
+    cd subprojects/readcon-db
+    cargo-bundle-licenses --format yaml --output "${SRC_DIR}/readcon-db-THIRDPARTY.yml"
+)
+(
+    cd subprojects/rginstanton
+    cargo-bundle-licenses --format yaml --output "${SRC_DIR}/rginstanton-THIRDPARTY.yml"
+)
+
+# Remove wrap files so meson does not fetch subprojects that conda already
+# provided, or that prepare_expanded_sources.py laid out on disk. A populated
+# subproject directory does not receive wrap diff_files; the prepare step
+# applies those patches before this deletion.
 rm -f subprojects/xtb.wrap
 rm -f subprojects/vesin.wrap
 rm -f subprojects/rgpot.wrap
 rm -f subprojects/readcon-core.wrap
+rm -f subprojects/readcon-db.wrap
+rm -f subprojects/minimage.wrap
+rm -f subprojects/linkcell.wrap
+rm -f subprojects/rginstanton.wrap
 
 export CXXFLAGS="${CXXFLAGS} -D_LIBCPP_DISABLE_AVAILABILITY"
 if [[ $(uname) == "Linux" ]]; then
@@ -23,82 +53,6 @@ fi
 
 # Ensure host python can find its own site-packages (numpy)
 export PYTHONPATH="${SP_DIR}:${PYTHONPATH:-}"
-
-# Build/install readcon-core C API into a staging prefix meson/pkg-config can see.
-# GitHub source tarball extracts as readcon-core-src/readcon-core-<ver>/; accept either layout.
-READCON_SRC="${SRC_DIR}/readcon-core-src"
-if [[ ! -f "${READCON_SRC}/Cargo.toml" ]]; then
-    _inner="$(find "${READCON_SRC}" -maxdepth 2 -name Cargo.toml -print -quit 2>/dev/null || true)"
-    if [[ -n "${_inner}" ]]; then
-        READCON_SRC="$(dirname "${_inner}")"
-    fi
-fi
-if [[ ! -f "${READCON_SRC}/Cargo.toml" ]]; then
-    echo "ERROR: readcon-core Cargo.toml not found under ${SRC_DIR}/readcon-core-src" >&2
-    exit 1
-fi
-
-# Install C API directly into $PREFIX so dylib install names live under the conda
-# prefix (conda-build can rewrite them on package). A side readcon-prefix left
-# absolute paths that survived into the test env (osx_64 dyld abort).
-(
-    cd "${READCON_SRC}"
-    # License bundle for every transitive Rust dep (conda-forge policy).
-    cargo-bundle-licenses --format yaml --output "${SRC_DIR}/readcon-THIRDPARTY.yml"
-    # conda-forge rust activation sets CARGO_BUILD_TARGET even on native builds; cargo-c
-    # then looks for target/<triple>/release/*.pc while cargo wrote target/release/ (host).
-    # Only pass --target when actually cross-compiling; otherwise clear it for this step.
-    cinstall_extra=()
-    if [[ -n "${CARGO_BUILD_TARGET:-}" && "${build_platform:-}" != "${target_platform:-}" ]]; then
-        cinstall_extra+=(--target "${CARGO_BUILD_TARGET}")
-    else
-        unset CARGO_BUILD_TARGET
-    fi
-    cargo cinstall \
-        --locked \
-        --release \
-        ${cinstall_extra[@]+"${cinstall_extra[@]}"} \
-        --prefix "${PREFIX}" \
-        --libdir lib \
-        --includedir include \
-        --pkgconfigdir lib/pkgconfig
-)
-
-# v0.16.0 Cargo.toml is 0.16.0, so cargo-c writes that version. eOn 3.6.0
-# meson requires >=0.16.0. Refuse a stamp meson will reject.
-pc="${PREFIX}/lib/pkgconfig/readcon-core.pc"
-if [[ ! -f "${pc}" ]]; then
-    echo "ERROR: ${pc} missing after cargo cinstall" >&2
-    exit 1
-fi
-python3 -c "
-from pathlib import Path
-p = Path(r'''${pc}''')
-t = p.read_text()
-needle = 'Version: 0.16.0'
-if needle not in t:
-    raise SystemExit(f'{p} has no {needle!r}')
-print(f'{p} has {needle}')
-"
-
-# macOS: set @rpath ids on readcon dylibs in $PREFIX before meson links eonclient.
-if [[ "$(uname)" == "Darwin" ]]; then
-    fix_readcon_install_names() {
-        local target="$1"
-        [[ -f "${target}" && ! -L "${target}" ]] || return 0
-        while IFS= read -r old; do
-            [[ -z "${old}" ]] && continue
-            install_name_tool -change "${old}" "@rpath/$(basename "${old}")" "${target}" 2>/dev/null || true
-        done < <(otool -L "${target}" 2>/dev/null | awk '/libreadcon_core/ && $1 ~ /^\// {print $1}')
-    }
-    shopt -s nullglob
-    for dylib in "${PREFIX}/lib/"libreadcon_core*.dylib; do
-        [[ -L "${dylib}" ]] && continue
-        install_name_tool -id "@rpath/$(basename "${dylib}")" "${dylib}" || true
-        fix_readcon_install_names "${dylib}"
-    done
-    shopt -u nullglob
-fi
 
 export PKG_CONFIG_PATH="${PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 export LIBRARY_PATH="${PREFIX}/lib:${LIBRARY_PATH:-}"
@@ -119,6 +73,7 @@ meson setup -Dpython.install_env=prefix \
     -Dwith_xtb=True \
     -Dwith_serve=True \
     -Dwith_rgpot=True \
+    -Dwith_rginstanton=true \
     -Dpip_metatomic=False \
     -Dtorch_path="${PREFIX}" \
     -Dcpp_link_args="${LDFLAGS}" \
@@ -134,10 +89,10 @@ if [[ "$(uname)" == "Darwin" ]]; then
         while IFS= read -r old; do
             [[ -z "${old}" ]] && continue
             install_name_tool -change "${old}" "@rpath/$(basename "${old}")" "${target}" 2>/dev/null || true
-        done < <(otool -L "${target}" 2>/dev/null | awk '/libreadcon_core/ && $1 ~ /^\// {print $1}')
+        done < <(otool -L "${target}" 2>/dev/null | awk '/libreadcon/ && $1 ~ /^\// {print $1}')
     }
     shopt -s nullglob
-    for dylib in "${PREFIX}/lib/"libreadcon_core*.dylib; do
+    for dylib in "${PREFIX}/lib/"libreadcon*.dylib; do
         [[ -L "${dylib}" ]] && continue
         install_name_tool -id "@rpath/$(basename "${dylib}")" "${dylib}" || true
         fix_readcon_install_names "${dylib}"
