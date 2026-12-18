@@ -1,5 +1,5 @@
 context:
-  version: "3.7.1"
+  version: "3.8.0"
   # rgpot wrap revision (tag v3.7.0). diff_files are applied to the expanded
   # tree because a populated target_directory skips the wrap download.
   rgpot_commit: 672aef430855036125c902ace024756d682e180a
@@ -10,7 +10,7 @@ package:
 
 source:
   - url: https://github.com/TheochemUI/eOn/archive/refs/tags/v${{ version }}.tar.gz
-    sha256: 69dc95c91631fb933c03cb1ff932d665ebb6a184592cc07770e18bbc0efd54b0
+    sha256: fb1e77e5912b7ecd8f33b13a3f974fb601638fd79be5f3b4b20612c1d31c8385
   - url: https://github.com/OmniPotentRPC/rgpot/archive/${{ rgpot_commit }}.tar.gz
     sha256: 12bf508c774cd4ac6a0560b3c07e22398602eb958bd973004ea6d5425356b580
     target_directory: subprojects/rgpot
