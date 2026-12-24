@@ -155,7 +155,20 @@ if exist "%LIBRARY_LIB%\metatomic_torch.lib" (
     if not exist "%LIBRARY_LIB%\libmetatomic_torch.lib" copy /Y "%LIBRARY_LIB%\metatomic_torch.lib" "%LIBRARY_LIB%\libmetatomic_torch.lib" >nul
 )
 
+:: flang lives in the build prefix and installs FortranDecimal.lib there.
+:: Meson finds it through flang, then MSVC link looks only on LIB.
+:: FortranDecimal.lib lives in %BUILD_PREFIX%\Library\lib.
+if exist "%BUILD_PREFIX%\Library\lib\FortranDecimal.lib" (
+    set "LIB=%BUILD_PREFIX%\Library\lib;%LIB%"
+    echo Using flang FortranDecimal LIBPATH: %BUILD_PREFIX%\Library\lib
+)
+
 :: In-tree Fortran ON including CuH2 (issue #15). Static default-library; MSVC AR above.
+:: Meson treats flang as Clang and hands flang C diagnostic flags.
+:: flang 22 rejects those flags, so drop them from flang's check arguments.
+python "%RECIPE_DIR%\meson_flang_check_args.py"
+if errorlevel 1 exit 1
+
 meson setup -Dpython.install_env=prefix ^
     --native-file="%SRC_DIR%\native-msvc.ini" ^
     --force-fallback-for=nlohmann_json ^
