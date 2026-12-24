@@ -155,6 +155,12 @@ if exist "%LIBRARY_LIB%\metatomic_torch.lib" (
     if not exist "%LIBRARY_LIB%\libmetatomic_torch.lib" copy /Y "%LIBRARY_LIB%\metatomic_torch.lib" "%LIBRARY_LIB%\libmetatomic_torch.lib" >nul
 )
 
+:: flang installs FortranDecimal.lib in Library\bin.
+:: Meson finds it through flang, then MSVC link looks only on LIB.
+if exist "%LIBRARY_BIN%\FortranDecimal.lib" (
+    if not exist "%LIBRARY_LIB%\FortranDecimal.lib" copy /Y "%LIBRARY_BIN%\FortranDecimal.lib" "%LIBRARY_LIB%\FortranDecimal.lib" >nul
+)
+
 :: In-tree Fortran ON including CuH2 (issue #15). Static default-library; MSVC AR above.
 :: Meson treats flang as Clang and hands flang C diagnostic flags.
 :: flang 22 rejects those flags, so drop them from flang's check arguments.

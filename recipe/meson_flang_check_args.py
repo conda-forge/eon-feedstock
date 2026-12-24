@@ -86,7 +86,10 @@ def patch(path: Path) -> None:
         if next_method < 0:
             raise SystemExit(f"{path}: cannot find insertion point in {cls}")
         text = text[: next_method + 1] + OVERRIDE + text[next_method + 1 :]
-    path.write_text(text, encoding="utf-8")
+    # Conda hardlinks package files into the package cache.
+    tmp = path.with_name(path.name + ".feedstock-tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
     print(f"patched {path}")
 
 
