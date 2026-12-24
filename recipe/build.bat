@@ -156,8 +156,8 @@ if exist "%LIBRARY_LIB%\metatomic_torch.lib" (
 )
 
 :: flang lives in the build prefix and installs FortranDecimal.lib there.
-:: Meson finds it through flang, then MSVC link looks only on LIB,
-:: which otherwise holds the host prefix libraries.
+:: Meson finds it through flang, then MSVC link looks only on LIB.
+:: FortranDecimal.lib lives in %BUILD_PREFIX%\Library\lib.
 if exist "%BUILD_PREFIX%\Library\lib\FortranDecimal.lib" (
     set "LIB=%BUILD_PREFIX%\Library\lib;%LIB%"
     echo Using flang FortranDecimal LIBPATH: %BUILD_PREFIX%\Library\lib
