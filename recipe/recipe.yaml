@@ -126,6 +126,10 @@ requirements:
     - capnproto
     - libmetatomic-torch >=0.1.15,<0.2
     - libmetatensor-torch >=0.10,<0.11
+    # MSVC OpenMP links VCOMP140.DLL, which vcomp14 provides.
+    - if: win
+      then:
+        - vcomp14
     - if: osx
       then:
         - llvm-openmp

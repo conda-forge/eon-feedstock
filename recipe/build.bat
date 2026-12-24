@@ -158,8 +158,10 @@ if exist "%LIBRARY_LIB%\metatomic_torch.lib" (
 :: flang lives in the build prefix and installs FortranDecimal.lib there.
 :: Meson finds it through flang, then MSVC link looks only on LIB,
 :: which otherwise holds the host prefix libraries.
-set "LIB=%BUILD_PREFIX%\Library\lib;%BUILD_PREFIX%\Library\bin;%LIBRARY_BIN%;%LIB%"
-echo Using flang FortranDecimal LIBPATH: %BUILD_PREFIX%\Library\lib
+if exist "%BUILD_PREFIX%\Library\lib\FortranDecimal.lib" (
+    set "LIB=%BUILD_PREFIX%\Library\lib;%LIB%"
+    echo Using flang FortranDecimal LIBPATH: %BUILD_PREFIX%\Library\lib
+)
 
 :: In-tree Fortran ON including CuH2 (issue #15). Static default-library; MSVC AR above.
 :: Meson treats flang as Clang and hands flang C diagnostic flags.
