@@ -156,6 +156,11 @@ if exist "%LIBRARY_LIB%\metatomic_torch.lib" (
 )
 
 :: In-tree Fortran ON including CuH2 (issue #15). Static default-library; MSVC AR above.
+:: Meson treats flang as Clang and hands flang C diagnostic flags.
+:: flang 22 rejects those flags, so drop them from flang's check arguments.
+python "%RECIPE_DIR%\meson_flang_check_args.py"
+if errorlevel 1 exit 1
+
 meson setup -Dpython.install_env=prefix ^
     --native-file="%SRC_DIR%\native-msvc.ini" ^
     --force-fallback-for=nlohmann_json ^
